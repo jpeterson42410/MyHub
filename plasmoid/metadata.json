@@ -1,0 +1,18 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.myhub.plasma",
+    "Name": "MyHub Plasma",
+    "Description": "All-in-one Weather, Moon Phase, Daily Fortune, Google Calendar (Month & Day), Google Tasks, and Shuffled News",
+    "Version": "1.0.0",
+    "License": "MIT",
+    "Icon": "view-calendar",
+    "Authors": [
+      {
+        "Name": "Jpeterson42410"
+      }
+    ]
+  },
+  "X-Plasma-MainScript": "contents/ui/main.qml",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
