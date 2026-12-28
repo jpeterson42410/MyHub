@@ -4,9 +4,11 @@ A sleek, pure-QML **KDE Plasma 6 all-in-one dashboard widget** (`org.myhub.plasm
 
 No QtWebEngine bloat, no `pip install`, no Docker required — just Python 3 standard library + native Plasma 6 QML.
 
-## Screenshot
+## Screenshots
 
 ![MyHub Plasma Dashboard](screenshots/myhub-plasma.png)
+
+![MyHub Plasma Settings](screenshots/myhub-settings.png)
 
 ## Features
 
