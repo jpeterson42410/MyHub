@@ -6,4 +6,8 @@ token.json
 settings.json
 .env
 .DS_Store
+.venv/
+.venv-win/
+build/
 dist/
+*.spec

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MyHub for Windows</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand-row">
+        <span class="brand-title">✦ &nbsp;MyHub</span>
+        <span id="googleStatusPill" class="status-pill disconnected">○ Google Not Connected</span>
+      </div>
+      <div class="top-actions">
+        <button id="settingsToggleBtn" class="tool-btn">⚙ Settings</button>
+        <button id="refreshAllBtn" class="tool-btn">↻ Refresh All</button>
+      </div>
+    </header>
+
+    <!-- Settings Panel -->
+    <section id="settingsPanel" class="settings-panel hidden">
+      <div class="settings-grid">
+        <div class="card">
+          <h3 class="card-heading cyan">🌤 Weather Location</h3>
+          <p class="hint">Enter any city name (e.g. Raleigh, NC or London) — uses Open-Meteo with no API key required.</p>
+          <div class="row-gap">
+            <input id="cityInput" type="text" placeholder="City, State (e.g. Raleigh, NC)" />
+            <button id="saveCityBtn" class="btn primary">Update</button>
+          </div>
+          <div id="weatherFeedback" class="feedback"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-heading mint">🪟 Windows Integration</h3>
+          <p class="hint">MyHub runs quietly in your Windows System Tray with live temperature hover and instant popup.</p>
+          <label class="check-label">
+            <input id="startupCheckbox" type="checkbox" />
+            <span>Launch MyHub automatically when Windows starts</span>
+          </label>
+          <div id="startupFeedback" class="feedback"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-heading violet">📅 Google Calendar &amp; Tasks</h3>
+          <p id="googleSettingsHint" class="hint">Link your Google account to display your Month/Day Calendar and Tasks.</p>
+          <div class="stack-sm">
+            <input id="gClientId" type="text" placeholder="Google Desktop OAuth Client ID" />
+            <input id="gClientSecret" type="password" placeholder="Google Desktop OAuth Client Secret" />
+            <div class="row-gap">
+              <button id="saveGoogleCredsBtn" class="btn primary">Save &amp; Connect Google</button>
+              <button id="disconnectGoogleBtn" class="btn danger hidden">Disconnect</button>
+            </div>
+          </div>
+          <div id="googleFeedback" class="feedback"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-heading cyan">📰 RSS News Feeds</h3>
+          <div class="stack-sm">
+            <div class="row-gap">
+              <input id="feedTitleInput" type="text" placeholder="Title (optional, auto-detected)" />
+              <input id="feedColorInput" type="color" value="#00d4ff" class="color-picker" title="Badge color" />
+            </div>
+            <div class="row-gap">
+              <input id="feedUrlInput" type="url" placeholder="https://example.com/rss.xml" />
+              <button id="addFeedBtn" class="btn primary">Add Feed</button>
+            </div>
+            <div id="feedFeedback" class="feedback"></div>
+          </div>
+          <div id="feedsList" class="feeds-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Two-Column Dashboard -->
+    <main id="dashboardView" class="dashboard">
+      <!-- Left Column -->
+      <aside class="left-col">
+        <!-- Weather + Moon Card -->
+        <section class="card weather-moon-card">
+          <div class="wm-top">
+            <div class="weather-left">
+              <div id="weatherLoc" class="weather-loc">Loading...</div>
+              <div class="weather-now">
+                <span id="weatherIcon" class="weather-icon">⛅</span>
+                <span id="weatherTemp" class="weather-temp">--°F</span>
+                <div class="weather-meta">
+                  <div id="weatherCond" class="weather-cond">Fetching weather...</div>
+                  <div id="weatherHiLo" class="meta-line"></div>
+                  <div id="weatherWind" class="meta-line dim"></div>
+                  <div id="weatherPressure" class="meta-line dim"></div>
+                </div>
+              </div>
+            </div>
+            <div class="wm-divider"></div>
+            <div class="moon-right">
+              <div class="moon-row">
+                <canvas id="moonCanvas" width="80" height="80"></canvas>
+                <div>
+                  <div id="moonIllum" class="moon-pct">--%</div>
+                  <div class="moon-sub">lit</div>
+                </div>
+              </div>
+              <div id="moonName" class="moon-name">Moon Phase</div>
+              <div id="moonNext" class="moon-next"></div>
+            </div>
+          </div>
+          <div id="forecastStrip" class="forecast-strip"></div>
+        </section>
+
+        <!-- Daily Fortune Cookie Card -->
+        <section class="card fortune-card">
+          <div class="card-bar">
+            <span class="fortune-title">🥠 &nbsp;Daily Fortune Cookie</span>
+            <button id="rerollFortuneBtn" class="mini-btn">Crack another</button>
+          </div>
+          <div id="fortuneText" class="fortune-text">Cracking today's fortune...</div>
+          <div id="luckyRow" class="lucky-row"></div>
+        </section>
+
+        <!-- Calendar Card -->
+        <section class="card calendar-card">
+          <div class="card-bar">
+            <span class="card-heading cyan">📅 &nbsp;Calendar</span>
+            <div class="seg-group">
+              <button id="calMonthBtn" class="seg-btn active">Month</button>
+              <button id="calDayBtn" class="seg-btn">Day</button>
+              <button id="calTodayBtn" class="mini-btn">Today</button>
+            </div>
+          </div>
+
+          <div id="calConnectBox" class="connect-box hidden">
+            <p id="calConnectText" class="hint">Connect Google Calendar &amp; Tasks in Settings to see your schedule.</p>
+            <button id="calConnectBtn" class="btn primary small">Connect Google Account</button>
+          </div>
+
+          <div class="cal-nav">
+            <button id="calPrevBtn" class="mini-btn">◀</button>
+            <span id="calMonthLabel" class="cal-month-label"></span>
+            <button id="calNextBtn" class="mini-btn">▶</button>
+          </div>
+
+          <div id="calMonthGrid" class="cal-grid"></div>
+          <div id="calDayPanel" class="cal-day-panel">
+            <div class="card-bar">
+              <span id="selectedDateLabel" class="day-label"></span>
+              <button id="toggleAddEventBtn" class="mini-btn">+ Event</button>
+            </div>
+            <div id="addEventForm" class="add-event-form hidden">
+              <input id="evTitle" type="text" placeholder="Event title" />
+              <div class="row-gap">
+                <input id="evTime" type="time" value="09:00" />
+                <label class="check-label compact"><input id="evAllDay" type="checkbox" /> All day</label>
+                <button id="saveEventBtn" class="btn primary small">Add</button>
+              </div>
+            </div>
+            <div id="dayEventsList" class="events-list"></div>
+          </div>
+        </section>
+
+        <!-- Google Tasks Card -->
+        <section class="card tasks-card">
+          <div class="card-bar">
+            <span class="card-heading mint">✅ &nbsp;Google Tasks</span>
+            <span id="tasksOpenCount" class="dim-badge"></span>
+          </div>
+          <div id="taskListPills" class="pill-wrap"></div>
+          <div id="addTaskRow" class="row-gap hidden">
+            <input id="newTaskInput" type="text" placeholder="Add a task..." />
+            <button id="addTaskBtn" class="btn primary small">+</button>
+          </div>
+          <div id="tasksStatus" class="hint"></div>
+          <div id="tasksList" class="tasks-list"></div>
+        </section>
+      </aside>
+
+      <!-- Right Column: News Feed -->
+      <section class="right-col">
+        <div class="card-bar">
+          <span class="card-heading cyan">📰 &nbsp;News Feed</span>
+          <div class="row-gap compact">
+            <span id="newsUpdatedAt" class="dim-badge"></span>
+            <button id="shuffleNewsBtn" class="mini-btn">🔀 Shuffle</button>
+          </div>
+        </div>
+        <div id="newsFilterPills" class="pill-wrap"></div>
+        <div id="newsGrid" class="news-grid"></div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -7,11 +7,13 @@ from email.utils import parsedate_to_datetime
 import html
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import mimetypes
 import os
 from pathlib import Path
 import random
 import re
 import secrets
+import sys
 import threading
 import time
 from urllib.error import HTTPError, URLError
@@ -25,12 +27,85 @@ from fortunes import get_fortune
 from moon import get_moon_phase
 
 HOST = "127.0.0.1"
-PORT = 18742
-CONFIG_DIR = Path.home() / ".config" / "myhub-plasma"
+PORT = int(os.environ.get("MYHUB_PORT", "18742"))
+APP_VERSION = "1.0.0-windows"
+
+
+def _resolve_config_dir() -> Path:
+    override = os.environ.get("MYHUB_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(appdata) / "MyHub"
+    return Path.home() / ".config" / "myhub-plasma"
+
+
+def _resolve_web_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "web"  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent / "web"
+
+
+CONFIG_DIR = _resolve_config_dir()
+WEB_DIR = _resolve_web_dir()
 CREDENTIALS_FILE = CONFIG_DIR / "credentials.json"
 TOKEN_FILE = CONFIG_DIR / "token.json"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 LOCAL_TZ_NAME = "America/New_York"
+
+
+def _fmt_12h(dt: datetime) -> str:
+    """Cross-platform 12-hour clock formatting (Windows does not support %-I)."""
+    return dt.strftime("%I:%M %p").lstrip("0")
+
+
+def _get_tz(tz_name: str):
+    try:
+        return ZoneInfo(tz_name or LOCAL_TZ_NAME)
+    except Exception:
+        return datetime.now().astimezone().tzinfo or timezone.utc
+
+
+def _get_startup_command() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    tray_script = Path(__file__).resolve().parent.parent / "windows" / "myhub_tray.py"
+    if tray_script.exists():
+        return f'"{sys.executable}" "{tray_script}"'
+    return f'"{sys.executable}" "{Path(__file__).resolve()}"'
+
+
+def get_windows_startup() -> dict:
+    if sys.platform != "win32":
+        return {"supported": False, "enabled": False}
+    try:
+        import winreg  # type: ignore
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, "MyHubWindows")
+            return {"supported": True, "enabled": bool(val)}
+    except FileNotFoundError:
+        return {"supported": True, "enabled": False}
+    except Exception as exc:
+        return {"supported": True, "enabled": False, "error": str(exc)}
+
+
+def set_windows_startup(enabled: bool) -> dict:
+    if sys.platform != "win32":
+        return {"ok": False, "supported": False, "error": "Windows startup toggle is only available on Windows"}
+    try:
+        import winreg  # type: ignore
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                winreg.SetValueEx(key, "MyHubWindows", 0, winreg.REG_SZ, _get_startup_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, "MyHubWindows")
+                except FileNotFoundError:
+                    pass
+        return {"ok": True, "supported": True, "enabled": enabled}
+    except Exception as exc:
+        return {"ok": False, "supported": True, "error": str(exc)}
 
 DEFAULT_SETTINGS = {
     "weather": {
@@ -83,7 +158,11 @@ WMO_CODES = {
     99: ("Severe Thunderstorm", "⛈️"),
 }
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) MyHubPlasma/1.0"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) MyHubWindows/1.0"
+    if sys.platform == "win32"
+    else "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) MyHub/1.0"
+)
 
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[float, object]] = {}
@@ -331,7 +410,7 @@ def fetch_weather(force: bool = False) -> dict:
         "todayHigh": forecast[0]["high"] if forecast else None,
         "todayLow": forecast[0]["low"] if forecast else None,
         "forecast": forecast,
-        "updatedAt": datetime.now().strftime("%-I:%M %p"),
+        "updatedAt": _fmt_12h(datetime.now()),
     }
     cache_set("weather", result)
     return result
@@ -582,7 +661,7 @@ def fetch_news(force: bool = False) -> dict:
     result = {
         "sources": [{"id": f["id"], "title": f["title"], "color": f.get("color", "#00d4ff")} for f in feeds],
         "articles": articles,
-        "updatedAt": datetime.now().strftime("%-I:%M %p"),
+        "updatedAt": _fmt_12h(datetime.now()),
     }
     cache_set("news", result)
     return result
@@ -616,7 +695,10 @@ def save_google_credentials(client_id: str, client_secret: str) -> None:
         }
     }
     CREDENTIALS_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    os.chmod(CREDENTIALS_FILE, 0o600)
+    try:
+        os.chmod(CREDENTIALS_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def load_token() -> dict | None:
@@ -631,7 +713,10 @@ def load_token() -> dict | None:
 def save_token(token_data: dict) -> None:
     ensure_config_dir()
     TOKEN_FILE.write_text(json.dumps(token_data, indent=2), encoding="utf-8")
-    os.chmod(TOKEN_FILE, 0o600)
+    try:
+        os.chmod(TOKEN_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def get_valid_access_token() -> str | None:
@@ -794,7 +879,7 @@ def fetch_calendar_month(year: int, month: int, force: bool = False) -> dict:
         if cached is not None:
             return cached
 
-    tz = ZoneInfo(load_settings()["weather"].get("timezone", LOCAL_TZ_NAME))
+    tz = _get_tz(load_settings()["weather"].get("timezone", LOCAL_TZ_NAME))
     first_of_month = date(year, month, 1)
     # 6-week grid starting Sunday
     days_back = (first_of_month.weekday() + 1) % 7
@@ -868,8 +953,8 @@ def fetch_calendar_month(year: int, month: int, force: bool = False) -> dict:
                         "id": ev.get("id", ""),
                         "title": ev.get("summary") or "(No title)",
                         "allDay": False,
-                        "startTime": s_dt.strftime("%-I:%M %p"),
-                        "endTime": e_dt.strftime("%-I:%M %p"),
+                        "startTime": _fmt_12h(s_dt),
+                        "endTime": _fmt_12h(e_dt),
                         "sortKey": s_dt.strftime("%H:%M"),
                         "location": ev.get("location", ""),
                         "calendar": cal.get("summary", ""),
@@ -910,9 +995,9 @@ def create_calendar_event(body: dict) -> dict:
             "end": {"date": (d + timedelta(days=1)).isoformat()},
         }
     else:
-        s_dt = datetime.fromisoformat(f"{event_date}T{start_t}:00").replace(tzinfo=ZoneInfo(tz_name))
+        s_dt = datetime.fromisoformat(f"{event_date}T{start_t}:00").replace(tzinfo=_get_tz(tz_name))
         if end_t:
-            e_dt = datetime.fromisoformat(f"{event_date}T{end_t}:00").replace(tzinfo=ZoneInfo(tz_name))
+            e_dt = datetime.fromisoformat(f"{event_date}T{end_t}:00").replace(tzinfo=_get_tz(tz_name))
             if e_dt <= s_dt:
                 e_dt = s_dt + timedelta(hours=1)
         else:
@@ -1102,14 +1187,42 @@ class HubHandler(BaseHTTPRequestHandler):
             return {}
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
+    def _send_static(self, rel_path: str) -> None:
+        clean = rel_path.lstrip("/") or "index.html"
+        if ".." in clean:
+            self._send_json(400, {"error": "Invalid path"})
+            return
+        target = (WEB_DIR / clean).resolve()
+        if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
+            self._send_json(404, {"error": "Not found"})
+            return
+        data = target.read_bytes()
+        ctype, _ = mimetypes.guess_type(str(target))
+        if not ctype:
+            ctype = "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype = f"{ctype}; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
         force = qs.get("refresh", ["0"])[0] == "1"
 
         try:
-            if parsed.path == "/api/health":
-                self._send_json(200, {"ok": True})
+            if parsed.path in ("/", "/index.html"):
+                self._send_static("index.html")
+            elif parsed.path.startswith("/static/"):
+                self._send_static(parsed.path[len("/static/"):])
+            elif parsed.path == "/api/health":
+                self._send_json(200, {"ok": True, "version": APP_VERSION, "platform": sys.platform})
+            elif parsed.path == "/api/system/startup":
+                self._send_json(200, get_windows_startup())
             elif parsed.path == "/api/settings":
                 self._send_json(200, load_settings())
             elif parsed.path == "/api/weather":
@@ -1177,17 +1290,35 @@ class HubHandler(BaseHTTPRequestHandler):
                 self._send_json(200, delete_feed(body))
             elif parsed.path == "/api/settings/weather":
                 self._send_json(200, update_weather_location(body))
+            elif parsed.path == "/api/system/startup":
+                self._send_json(200, set_windows_startup(bool(body.get("enabled", False))))
+            elif parsed.path == "/api/open-url":
+                raw_url = (body.get("url") or "").strip()
+                if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                    webbrowser.open(raw_url)
+                    self._send_json(200, {"ok": True})
+                else:
+                    self._send_json(400, {"ok": False, "error": "Only http/https URLs allowed"})
             else:
                 self._send_json(404, {"error": "Not found"})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})
 
 
+def start_server_in_thread(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
+    ensure_config_dir()
+    ThreadingHTTPServer.allow_reuse_address = True
+    server = ThreadingHTTPServer((host, port), HubHandler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    return server
+
+
 def main() -> None:
     ensure_config_dir()
     ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer((HOST, PORT), HubHandler)
-    print(f"MyHub Plasma backend listening on http://{HOST}:{PORT}", flush=True)
+    print(f"MyHub backend listening on http://{HOST}:{PORT}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
