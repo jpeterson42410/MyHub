@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-systemctl --user disable --now myhub-plasma.service 2>/dev/null || true
-rm -f "${HOME}/.config/systemd/user/myhub-plasma.service"
+systemctl --user disable --now myhub.service 2>/dev/null || true
+rm -f "${HOME}/.config/systemd/user/myhub.service"
 rm -f "${HOME}/.local/share/applications/myhub.desktop"
 rm -f "${HOME}/.local/share/icons/hicolor/scalable/apps/myhub.svg"
 systemctl --user daemon-reload

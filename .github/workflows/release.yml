@@ -1,4 +1,4 @@
-name: Release MyHub (Windows, macOS, KDE Plasma)
+name: Release MyHub (KDE Plasma, Windows, macOS)
 
 on:
   push:
@@ -10,7 +10,44 @@ permissions:
   contents: write
 
 jobs:
+  create-release-and-plasmoid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run backend tests
+        run: |
+          pip install pytest
+          pytest -v backend/tests
+      - name: Package MyHub-Plasma.plasmoid
+        run: |
+          python3 - <<'EOF'
+          import os, zipfile
+          os.makedirs("dist", exist_ok=True)
+          src = "plasmoid"
+          with zipfile.ZipFile("dist/MyHub-Plasma.plasmoid", "w", zipfile.ZIP_DEFLATED) as zf:
+              for dp, _, fns in os.walk(src):
+                  for f in sorted(fns):
+                      full = os.path.join(dp, f)
+                      zf.write(full, os.path.relpath(full, src))
+          EOF
+      - name: Create GitHub Release & upload MyHub-Plasma.plasmoid
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/MyHub-Plasma.plasmoid --clobber
+          else
+            gh release create "$TAG" dist/MyHub-Plasma.plasmoid \
+              --title "MyHub ${TAG}" \
+              --generate-notes
+          fi
+
   build-windows:
+    needs: create-release-and-plasmoid
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,12 +75,13 @@ jobs:
             --hidden-import "tzdata" `
             --hidden-import "pystray._win32" `
             windows/myhub_tray.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-windows
-          path: dist/MyHub-Windows.exe
+      - name: Attach MyHub-Windows.exe to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$env:GITHUB_REF_NAME" dist/MyHub-Windows.exe --clobber
 
   build-macos:
+    needs: create-release-and-plasmoid
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,53 +120,7 @@ jobs:
             -ov \
             -format UDZO \
             dist/MyHub-macOS.dmg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-macos
-          path: dist/MyHub-macOS.dmg
-
-  build-plasmoid:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Package myhub-plasma.plasmoid
-        run: |
-          python3 - <<'EOF'
-          import os, zipfile
-          os.makedirs("dist", exist_ok=True)
-          src = "plasmoid"
-          with zipfile.ZipFile("dist/myhub-plasma.plasmoid", "w", zipfile.ZIP_DEFLATED) as zf:
-              for dp, _, fns in os.walk(src):
-                  for f in sorted(fns):
-                      full = os.path.join(dp, f)
-                      zf.write(full, os.path.relpath(full, src))
-          EOF
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-plasmoid
-          path: dist/myhub-plasma.plasmoid
-
-  publish-release:
-    needs: [build-windows, build-macos, build-plasmoid]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
-      - name: Publish GitHub Release with all installers
+      - name: Attach MyHub-macOS.dmg to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-          else
-            gh release create "$TAG" release-assets/* \
-              --title "MyHub ${TAG}" \
-              --generate-notes
-          fi
+        run: gh release upload "$GITHUB_REF_NAME" dist/MyHub-macOS.dmg --clobber

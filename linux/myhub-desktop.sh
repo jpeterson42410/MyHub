@@ -7,7 +7,9 @@ URL="http://127.0.0.1:18742"
 
 # Ensure local backend is running
 if ! curl -sf "${URL}/api/health" >/dev/null 2>&1; then
-  if systemctl --user list-unit-files myhub-plasma.service >/dev/null 2>&1; then
+  if systemctl --user list-unit-files myhub.service >/dev/null 2>&1; then
+    systemctl --user start myhub.service || true
+  elif systemctl --user list-unit-files myhub-plasma.service >/dev/null 2>&1; then
     systemctl --user start myhub-plasma.service || true
   else
     nohup /usr/bin/python3 "${ROOT_DIR}/backend/server.py" >/tmp/myhub-backend.log 2>&1 &

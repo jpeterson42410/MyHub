@@ -39,7 +39,7 @@ MyHub/
 ### 1. KDE Plasma 6 (Native Panel Widget — Pure QML)
 Shows live weather icon, temperature, and moon phase right on your KDE panel:
 ```bash
-git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+git clone https://github.com/jpeterson42410/MyHub.git MyHub
 cd MyHub
 chmod +x install.sh
 ./install.sh
@@ -50,7 +50,7 @@ Then right-click your KDE panel or desktop → **Add Widgets** → search **MyHu
 ### 2. Any Other Linux Desktop (GNOME, XFCE, Cinnamon, COSMIC, Hyprland, Sway)
 Installs the local systemd user backend + a **MyHub** App Menu/dock launcher that opens the dark-mode dashboard in a clean standalone window:
 ```bash
-git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+git clone https://github.com/jpeterson42410/MyHub.git MyHub
 cd MyHub
 chmod +x linux/install-linux.sh
 ./linux/install-linux.sh
@@ -58,20 +58,20 @@ chmod +x linux/install-linux.sh
 *(Uninstall anytime with `./linux/uninstall-linux.sh`.)*
 
 ### 3. Windows 10 / 11 (`.exe` System Tray + Edge WebView2)
-* **Pre-built download:** Grab **`MyHub-Windows.exe`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub-Plasma/releases/latest).
+* **Pre-built download:** Grab **`MyHub-Windows.exe`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub/releases/latest).
 * **Build locally (PowerShell):**
   ```powershell
-  git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+  git clone https://github.com/jpeterson42410/MyHub.git MyHub
   cd MyHub
   powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1
   # Output: dist\MyHub-Windows.exe
   ```
 
 ### 4. macOS (`.dmg` Native Apple WKWebView)
-* **Pre-built download:** Grab **`MyHub-macOS.dmg`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub-Plasma/releases/latest). *(For unsigned builds, Right-Click → Open on first launch after dragging into Applications.)*
+* **Pre-built download:** Grab **`MyHub-macOS.dmg`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub/releases/latest). *(For unsigned builds, Right-Click → Open on first launch after dragging into Applications.)*
 * **Build locally (Terminal):**
   ```bash
-  git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+  git clone https://github.com/jpeterson42410/MyHub.git MyHub
   cd MyHub
   chmod +x macos/build-macos.sh
   ./macos/build-macos.sh
