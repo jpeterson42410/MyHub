@@ -6,3 +6,4 @@ token.json
 settings.json
 .env
 .DS_Store
+dist/

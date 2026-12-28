@@ -4,6 +4,10 @@ A sleek, pure-QML **KDE Plasma 6 all-in-one dashboard widget** (`org.myhub.plasm
 
 No QtWebEngine bloat, no `pip install`, no Docker required — just Python 3 standard library + native Plasma 6 QML.
 
+## Screenshot
+
+![MyHub Plasma Dashboard](screenshots/myhub-plasma.png)
+
 ## Features
 
 * **Weather (Open-Meteo):** Live current conditions + 5-day forecast with instant city search right inside Settings (no API key needed).
