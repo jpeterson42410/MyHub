@@ -58,7 +58,7 @@ chmod +x linux/install-linux.sh
 *(Uninstall anytime with `./linux/uninstall-linux.sh`.)*
 
 ### 3. Windows 10 / 11 (`.exe` System Tray + Edge WebView2)
-* **Pre-built download:** Grab **`MyHub-Windows-exe`** from [GitHub Actions](https://github.com/jpeterson42410/MyHub-Plasma/actions).
+* **Pre-built download:** Grab **`MyHub-Windows.exe`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub-Plasma/releases/latest).
 * **Build locally (PowerShell):**
   ```powershell
   git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
@@ -68,7 +68,7 @@ chmod +x linux/install-linux.sh
   ```
 
 ### 4. macOS (`.dmg` Native Apple WKWebView)
-* **Pre-built download:** Grab **`MyHub-macOS-dmg`** from [GitHub Actions](https://github.com/jpeterson42410/MyHub-Plasma/actions). *(For unsigned builds, Right-Click → Open on first launch after dragging into Applications.)*
+* **Pre-built download:** Grab **`MyHub-macOS.dmg`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub-Plasma/releases/latest). *(For unsigned builds, Right-Click → Open on first launch after dragging into Applications.)*
 * **Build locally (Terminal):**
   ```bash
   git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub

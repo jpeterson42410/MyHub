@@ -1,0 +1,134 @@
+name: Release MyHub (Windows, macOS, KDE Plasma)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & test
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r windows/requirements-windows.txt pytest
+          pytest -v backend/tests
+      - name: Build MyHub-Windows.exe
+        run: |
+          pyinstaller `
+            --noconfirm `
+            --clean `
+            --onefile `
+            --windowed `
+            --name "MyHub-Windows" `
+            --paths "backend" `
+            --add-data "backend/web;web" `
+            --add-data "backend/fortunes.py;backend" `
+            --add-data "backend/moon.py;backend" `
+            --add-data "backend/server.py;backend" `
+            --hidden-import "tzdata" `
+            --hidden-import "pystray._win32" `
+            windows/myhub_tray.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/MyHub-Windows.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & test
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -r macos/requirements-macos.txt pytest
+          pytest -v backend/tests
+      - name: Generate icon & build MyHub-macOS.dmg
+        run: |
+          python3 macos/make_icns.py
+          iconutil -c icns macos/MyHub.iconset -o macos/MyHub.icns
+          pyinstaller \
+            --noconfirm \
+            --clean \
+            --onedir \
+            --windowed \
+            --name "MyHub" \
+            --icon "macos/MyHub.icns" \
+            --osx-bundle-identifier "com.valhallatechrecovery.myhub" \
+            --paths "backend" \
+            --add-data "backend/web:web" \
+            --add-data "backend/fortunes.py:backend" \
+            --add-data "backend/moon.py:backend" \
+            --add-data "backend/server.py:backend" \
+            macos/myhub_mac.py
+          mkdir -p dist/dmg-staging
+          cp -R dist/MyHub.app dist/dmg-staging/
+          ln -s /Applications dist/dmg-staging/Applications
+          hdiutil create \
+            -volname "MyHub" \
+            -srcfolder dist/dmg-staging \
+            -ov \
+            -format UDZO \
+            dist/MyHub-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/MyHub-macOS.dmg
+
+  build-plasmoid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Package myhub-plasma.plasmoid
+        run: |
+          python3 - <<'EOF'
+          import os, zipfile
+          os.makedirs("dist", exist_ok=True)
+          src = "plasmoid"
+          with zipfile.ZipFile("dist/myhub-plasma.plasmoid", "w", zipfile.ZIP_DEFLATED) as zf:
+              for dp, _, fns in os.walk(src):
+                  for f in sorted(fns):
+                      full = os.path.join(dp, f)
+                      zf.write(full, os.path.relpath(full, src))
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-plasmoid
+          path: dist/myhub-plasma.plasmoid
+
+  publish-release:
+    needs: [build-windows, build-macos, build-plasmoid]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release with all installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "MyHub ${TAG}" \
+              --generate-notes
+          fi
