@@ -7,11 +7,13 @@ from email.utils import parsedate_to_datetime
 import html
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import mimetypes
 import os
 from pathlib import Path
 import random
 import re
 import secrets
+import sys
 import threading
 import time
 from urllib.error import HTTPError, URLError
@@ -25,12 +27,122 @@ from fortunes import get_fortune
 from moon import get_moon_phase
 
 HOST = "127.0.0.1"
-PORT = 18742
-CONFIG_DIR = Path.home() / ".config" / "myhub-plasma"
+PORT = int(os.environ.get("MYHUB_PORT", "18742"))
+APP_VERSION = "1.1.0-desktop"
+
+
+def _resolve_config_dir() -> Path:
+    override = os.environ.get("MYHUB_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(appdata) / "MyHub"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "MyHub"
+    return Path.home() / ".config" / "myhub-plasma"
+
+
+def _resolve_web_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "web"  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent / "web"
+
+
+CONFIG_DIR = _resolve_config_dir()
+WEB_DIR = _resolve_web_dir()
 CREDENTIALS_FILE = CONFIG_DIR / "credentials.json"
 TOKEN_FILE = CONFIG_DIR / "token.json"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 LOCAL_TZ_NAME = "America/New_York"
+
+
+def _fmt_12h(dt: datetime) -> str:
+    """Cross-platform 12-hour clock formatting (Windows does not support %-I)."""
+    return dt.strftime("%I:%M %p").lstrip("0")
+
+
+def _get_tz(tz_name: str):
+    try:
+        return ZoneInfo(tz_name or LOCAL_TZ_NAME)
+    except Exception:
+        return datetime.now().astimezone().tzinfo or timezone.utc
+
+
+def _get_startup_command() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    tray_script = Path(__file__).resolve().parent.parent / "windows" / "myhub_tray.py"
+    if tray_script.exists():
+        return f'"{sys.executable}" "{tray_script}"'
+    return f'"{sys.executable}" "{Path(__file__).resolve()}"'
+
+
+MAC_LAUNCH_AGENT = Path.home() / "Library" / "LaunchAgents" / "com.valhallatechrecovery.myhub.plist"
+
+
+def get_windows_startup() -> dict:
+    if sys.platform == "darwin":
+        return {"supported": True, "platform": "macos", "enabled": MAC_LAUNCH_AGENT.exists()}
+    if sys.platform != "win32":
+        return {"supported": False, "platform": sys.platform, "enabled": False}
+    try:
+        import winreg  # type: ignore
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, "MyHubWindows")
+            return {"supported": True, "platform": "windows", "enabled": bool(val)}
+    except FileNotFoundError:
+        return {"supported": True, "platform": "windows", "enabled": False}
+    except Exception as exc:
+        return {"supported": True, "platform": "windows", "enabled": False, "error": str(exc)}
+
+
+def set_windows_startup(enabled: bool) -> dict:
+    if sys.platform == "darwin":
+        try:
+            if enabled:
+                MAC_LAUNCH_AGENT.parent.mkdir(parents=True, exist_ok=True)
+                if getattr(sys, "frozen", False):
+                    args_xml = f"    <string>{html.escape(sys.executable)}</string>\n"
+                else:
+                    mac_script = Path(__file__).resolve().parent.parent / "macos" / "myhub_mac.py"
+                    args_xml = (
+                        f"    <string>{html.escape(sys.executable)}</string>\n"
+                        f"    <string>{html.escape(str(mac_script))}</string>\n"
+                    )
+                plist = (
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                    '<plist version="1.0">\n<dict>\n'
+                    '  <key>Label</key>\n  <string>com.valhallatechrecovery.myhub</string>\n'
+                    '  <key>ProgramArguments</key>\n  <array>\n'
+                    f'{args_xml}'
+                    '  </array>\n'
+                    '  <key>RunAtLoad</key>\n  <true/>\n'
+                    '</dict>\n</plist>\n'
+                )
+                MAC_LAUNCH_AGENT.write_text(plist, encoding="utf-8")
+            else:
+                if MAC_LAUNCH_AGENT.exists():
+                    MAC_LAUNCH_AGENT.unlink()
+            return {"ok": True, "supported": True, "platform": "macos", "enabled": enabled}
+        except Exception as exc:
+            return {"ok": False, "supported": True, "platform": "macos", "error": str(exc)}
+    if sys.platform != "win32":
+        return {"ok": False, "supported": False, "error": "Auto-start toggle is supported on Windows and macOS"}
+    try:
+        import winreg  # type: ignore
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                winreg.SetValueEx(key, "MyHubWindows", 0, winreg.REG_SZ, _get_startup_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, "MyHubWindows")
+                except FileNotFoundError:
+                    pass
+        return {"ok": True, "supported": True, "platform": "windows", "enabled": enabled}
+    except Exception as exc:
+        return {"ok": False, "supported": True, "platform": "windows", "error": str(exc)}
 
 DEFAULT_SETTINGS = {
     "weather": {
@@ -83,7 +195,7 @@ WMO_CODES = {
     99: ("Severe Thunderstorm", "⛈️"),
 }
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) MyHubPlasma/1.0"
+USER_AGENT = "VTRMyHub/1.1 (Valhalla Tech Recovery LLC; privacy@valhallatechrecovery.com)"
 
 _cache_lock = threading.Lock()
 _cache: dict[str, tuple[float, object]] = {}
@@ -178,23 +290,58 @@ def delete_feed(body: dict) -> dict:
 def update_weather_location(body: dict) -> dict:
     query = (body.get("query") or "").strip()
     if not query:
-        return {"ok": False, "error": "Enter a city name (e.g. Raleigh, NC)"}
-    qs = urlencode({"name": query, "count": 1, "language": "en", "format": "json"})
-    status, raw = http_fetch(f"https://geocoding-api.open-meteo.com/v1/search?{qs}", timeout=8)
+        return {"ok": False, "error": "Enter a city name or ZIP code (e.g. Raleigh, NC)"}
+    qs = urlencode({"q": query, "format": "jsonv2", "addressdetails": "1", "limit": "1"})
+    status, raw = http_fetch(
+        f"https://nominatim.openstreetmap.org/search?{qs}",
+        headers={"Accept": "application/json", "Accept-Language": "en"},
+        timeout=10,
+    )
     if status != 200:
         return {"ok": False, "error": f"Geocoding error (HTTP {status})"}
-    results = json.loads(raw.decode("utf-8")).get("results") or []
+    results = json.loads(raw.decode("utf-8")) or []
     if not results:
         return {"ok": False, "error": f"Location not found: {query}"}
     r = results[0]
-    admin = r.get("admin1") or r.get("country_code") or ""
-    display = f"{r['name']}, {admin}" if admin else r["name"]
+    lat = round(float(r["lat"]), 4)
+    lon = round(float(r["lon"]), 4)
+    addr = r.get("address") or {}
+    city = (
+        addr.get("city")
+        or addr.get("town")
+        or addr.get("village")
+        or addr.get("municipality")
+        or addr.get("county")
+        or r.get("name")
+        or query
+    )
+    region = addr.get("state") or addr.get("country") or ""
+    cc = (addr.get("country_code") or "").upper()
+    display = f"{city}, {region}" if region and region.lower() != city.lower() else city
+
+    # Resolve exact timezone via NWS for US coordinates when available
+    tz_name = load_settings()["weather"].get("timezone", LOCAL_TZ_NAME)
+    if cc == "US":
+        try:
+            pts_st, pts_raw = http_fetch(
+                f"https://api.weather.gov/points/{lat:.4f},{lon:.4f}",
+                headers={"Accept": "application/geo+json"},
+                timeout=8,
+            )
+            if pts_st == 200:
+                tz_val = json.loads(pts_raw.decode("utf-8")).get("properties", {}).get("timeZone")
+                if tz_val:
+                    tz_name = tz_val
+        except Exception:
+            pass
+
     settings = load_settings()
     settings["weather"] = {
         "name": display,
-        "latitude": r["latitude"],
-        "longitude": r["longitude"],
-        "timezone": r.get("timezone", LOCAL_TZ_NAME),
+        "latitude": lat,
+        "longitude": lon,
+        "timezone": tz_name,
+        "countryCode": cc,
     }
     save_settings(settings)
     cache_clear("weather")
@@ -248,7 +395,315 @@ def http_fetch(url: str, headers: dict | None = None, data: bytes | None = None,
         return e.code, e.read()
 
 
-# ------------------------- Weather -------------------------
+# ------------------------- Weather (NOAA/NWS + MET Norway — Commercial-Safe) -------------------------
+
+def _c_to_f(c: float | None) -> int | None:
+    if c is None:
+        return None
+    return round(c * 9.0 / 5.0 + 32.0)
+
+
+def _condition_to_icon(desc: str, is_day: bool = True) -> str:
+    d = (desc or "").lower()
+    if any(k in d for k in ("thunder", "t-storm", "lightning")):
+        return "⛈️"
+    if any(k in d for k in ("snow", "blizzard", "flurr", "sleet")):
+        return "🌨️"
+    if any(k in d for k in ("heavy rain", "downpour")):
+        return "🌧️"
+    if any(k in d for k in ("rain", "shower", "drizzle")):
+        return "🌦️"
+    if any(k in d for k in ("fog", "mist", "haze")):
+        return "🌫️"
+    if any(k in d for k in ("overcast", "mostly cloudy", "cloudy")):
+        return "☁️"
+    if any(k in d for k in ("partly", "scattered", "few clouds", "fair")):
+        return "⛅" if is_day else "🌙"
+    return "☀️" if is_day else "🌙"
+
+
+def _met_symbol_label_icon(symbol: str) -> tuple[str, str]:
+    s = (symbol or "clearsky_day").lower()
+    is_day = "night" not in s
+    base = s.split("_")[0]
+    mapping = {
+        "clearsky": ("Clear Sky", "☀️" if is_day else "🌙"),
+        "fair": ("Mostly Clear", "🌤️" if is_day else "🌙"),
+        "partlycloudy": ("Partly Cloudy", "⛅" if is_day else "🌙"),
+        "cloudy": ("Overcast", "☁️"),
+        "fog": ("Foggy", "🌫️"),
+        "lightrainshowers": ("Light Showers", "🌦️"),
+        "rainshowers": ("Showers", "🌧️"),
+        "heavyrainshowers": ("Heavy Showers", "⛈️"),
+        "lightrain": ("Light Rain", "🌦️"),
+        "rain": ("Rain", "🌧️"),
+        "heavyrain": ("Heavy Rain", "🌧️"),
+        "sleet": ("Sleet", "🌨️"),
+        "lightsnow": ("Light Snow", "🌨️"),
+        "snow": ("Snow", "❄️"),
+        "heavysnow": ("Heavy Snow", "❄️"),
+    }
+    if "thunder" in base:
+        return ("Thunderstorm", "⛈️")
+    return mapping.get(base, (base.replace("cloudy", " cloudy").title(), _condition_to_icon(base, is_day)))
+
+
+def _compute_pressure_trend(current_hpa: float | None, older_hpa: float | None) -> tuple[str, str]:
+    if not current_hpa or not older_hpa:
+        return "Steady", "→"
+    delta = current_hpa - older_hpa
+    if delta >= 0.5:
+        return "Rising", "↑"
+    if delta <= -0.5:
+        return "Falling", "↓"
+    return "Steady", "→"
+
+
+def _fetch_weather_nws(lat: float, lon: float, loc_name: str, tz_name: str) -> dict | None:
+    """NOAA / National Weather Service API (public domain, free for commercial use, US only)."""
+    hdrs = {"Accept": "application/geo+json"}
+    pts_key = f"nws_pts:{lat:.4f},{lon:.4f}"
+    pts = cache_get(pts_key, 86400)
+    if pts is None:
+        st, raw = http_fetch(f"https://api.weather.gov/points/{lat:.4f},{lon:.4f}", headers=hdrs, timeout=10)
+        if st != 200:
+            return None
+        pts = json.loads(raw.decode("utf-8")).get("properties", {})
+        if not pts.get("forecast"):
+            return None
+        cache_set(pts_key, pts)
+
+    tz = _get_tz(pts.get("timeZone") or tz_name)
+
+    # 1. Fetch 7-day forecast periods
+    fc_st, fc_raw = http_fetch(pts["forecast"], headers=hdrs, timeout=10)
+    if fc_st != 200:
+        return None
+    periods = json.loads(fc_raw.decode("utf-8")).get("properties", {}).get("periods", [])
+    if not periods:
+        return None
+
+    # Group periods by local date into 5 daily summaries
+    by_day: dict[str, dict] = {}
+    for p in periods:
+        st_iso = p.get("startTime", "")
+        if not st_iso:
+            continue
+        d_obj = datetime.fromisoformat(st_iso).astimezone(tz).date()
+        dkey = d_obj.isoformat()
+        temp_val = p.get("temperature")
+        if p.get("temperatureUnit") == "C" and temp_val is not None:
+            temp_val = _c_to_f(float(temp_val))
+        entry = by_day.setdefault(dkey, {
+            "date": dkey,
+            "d_obj": d_obj,
+            "high": None,
+            "low": None,
+            "precip": 0,
+            "condition": p.get("shortForecast") or "Clear",
+            "icon": _condition_to_icon(p.get("shortForecast", ""), bool(p.get("isDaytime", True))),
+        })
+        if temp_val is not None:
+            t_int = round(float(temp_val))
+            entry["high"] = t_int if entry["high"] is None else max(entry["high"], t_int)
+            entry["low"] = t_int if entry["low"] is None else min(entry["low"], t_int)
+        pop = (p.get("probabilityOfPrecipitation") or {}).get("value")
+        if pop is not None:
+            entry["precip"] = max(entry["precip"], int(pop))
+        if p.get("isDaytime"):
+            entry["condition"] = p.get("shortForecast") or entry["condition"]
+            entry["icon"] = _condition_to_icon(entry["condition"], True)
+
+    sorted_days = sorted(by_day.values(), key=lambda x: x["date"])[:5]
+    forecast = []
+    for i, item in enumerate(sorted_days):
+        hi = item["high"] if item["high"] is not None else 0
+        lo = item["low"] if item["low"] is not None else hi
+        forecast.append({
+            "date": item["date"],
+            "dayName": "Today" if i == 0 else item["d_obj"].strftime("%a"),
+            "high": hi,
+            "low": lo,
+            "precip": item["precip"],
+            "condition": item["condition"],
+            "icon": item["icon"],
+        })
+
+    # 2. Fetch live observations from nearest NWS station
+    cur_temp = forecast[0]["high"] if forecast else 0
+    feels_like = cur_temp
+    humidity = 0
+    wind_mph = 0
+    pressure_hpa: float | None = None
+    older_hpa: float | None = None
+    cur_cond = periods[0].get("shortForecast") or "Clear"
+    cur_icon = _condition_to_icon(cur_cond, bool(periods[0].get("isDaytime", True)))
+
+    stations_url = pts.get("observationStations")
+    if stations_url:
+        try:
+            st_code, st_raw = http_fetch(f"{stations_url}?limit=1", headers=hdrs, timeout=8)
+            if st_code == 200:
+                feats = json.loads(st_raw.decode("utf-8")).get("features", [])
+                if feats:
+                    sid = feats[0].get("properties", {}).get("stationIdentifier")
+                    if sid:
+                        ob_code, ob_raw = http_fetch(
+                            f"https://api.weather.gov/stations/{sid}/observations?limit=6",
+                            headers=hdrs,
+                            timeout=8,
+                        )
+                        if ob_code == 200:
+                            obs_list = json.loads(ob_raw.decode("utf-8")).get("features", [])
+                            if obs_list:
+                                latest = obs_list[0].get("properties", {})
+                                t_c = (latest.get("temperature") or {}).get("value")
+                                if t_c is not None:
+                                    cur_temp = _c_to_f(float(t_c)) or cur_temp
+                                hi_c = (latest.get("heatIndex") or {}).get("value")
+                                wc_c = (latest.get("windChill") or {}).get("value")
+                                fl_c = hi_c if hi_c is not None else (wc_c if wc_c is not None else t_c)
+                                if fl_c is not None:
+                                    feels_like = _c_to_f(float(fl_c)) or cur_temp
+                                rh = (latest.get("relativeHumidity") or {}).get("value")
+                                if rh is not None:
+                                    humidity = round(float(rh))
+                                ws_obj = latest.get("windSpeed") or {}
+                                ws_val = ws_obj.get("value")
+                                if ws_val is not None:
+                                    unit = ws_obj.get("unitCode", "")
+                                    wind_mph = round(float(ws_val) * (2.23694 if "m_s-1" in unit else 0.621371))
+                                if latest.get("textDescription"):
+                                    cur_cond = latest["textDescription"]
+                                    cur_icon = _condition_to_icon(cur_cond, bool(periods[0].get("isDaytime", True)))
+                                p_pa = (latest.get("barometricPressure") or {}).get("value") or (latest.get("seaLevelPressure") or {}).get("value")
+                                if p_pa is not None:
+                                    pressure_hpa = float(p_pa) / 100.0
+                                for prev in obs_list[2:]:
+                                    pp = prev.get("properties", {})
+                                    old_pa = (pp.get("barometricPressure") or {}).get("value") or (pp.get("seaLevelPressure") or {}).get("value")
+                                    if old_pa is not None:
+                                        older_hpa = float(old_pa) / 100.0
+                                        break
+        except Exception:
+            pass
+
+    pressure_inhg = round(pressure_hpa * 0.02952998, 2) if pressure_hpa else None
+    p_trend, p_arrow = _compute_pressure_trend(pressure_hpa, older_hpa)
+
+    return {
+        "location": loc_name,
+        "provider": "NOAA / NWS",
+        "temp": cur_temp,
+        "feelsLike": feels_like,
+        "humidity": humidity,
+        "windMph": wind_mph,
+        "pressureHpa": round(pressure_hpa) if pressure_hpa else None,
+        "pressureInHg": pressure_inhg,
+        "pressureTrend": p_trend,
+        "pressureArrow": p_arrow,
+        "condition": cur_cond,
+        "icon": cur_icon,
+        "todayHigh": forecast[0]["high"] if forecast else cur_temp,
+        "todayLow": forecast[0]["low"] if forecast else cur_temp,
+        "forecast": forecast,
+        "updatedAt": _fmt_12h(datetime.now()),
+    }
+
+
+def _fetch_weather_met_norway(lat: float, lon: float, loc_name: str, tz_name: str) -> dict:
+    """MET Norway Locationforecast 2.0 (CC BY 4.0 / NLOD 2.0 — free for commercial use globally)."""
+    url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.4f}&lon={lon:.4f}"
+    status, body = http_fetch(url, headers={"Accept": "application/json"}, timeout=12)
+    if status != 200:
+        raise RuntimeError(f"MET Norway Weather API returned HTTP {status}")
+
+    raw = json.loads(body.decode("utf-8"))
+    series = raw.get("properties", {}).get("timeseries", [])
+    if not series:
+        raise RuntimeError("MET Norway returned empty forecast")
+
+    tz = _get_tz(tz_name)
+    now_entry = series[0]
+    inst = now_entry.get("data", {}).get("instant", {}).get("details", {})
+    cur_temp = _c_to_f(inst.get("air_temperature")) or 0
+    humidity = round(float(inst.get("relative_humidity", 0) or 0))
+    wind_mph = round(float(inst.get("wind_speed", 0) or 0) * 2.23694)
+    pressure_hpa = float(inst.get("air_pressure_at_sea_level", 0) or 0) or None
+    future_hpa = None
+    if len(series) > 4:
+        f_inst = series[4].get("data", {}).get("instant", {}).get("details", {})
+        future_hpa = float(f_inst.get("air_pressure_at_sea_level", 0) or 0) or None
+    p_trend, p_arrow = _compute_pressure_trend(future_hpa, pressure_hpa)
+
+    sym = (
+        now_entry.get("data", {}).get("next_1_hours", {}).get("summary", {}).get("symbol_code")
+        or now_entry.get("data", {}).get("next_6_hours", {}).get("summary", {}).get("symbol_code")
+        or "clearsky_day"
+    )
+    cond_label, cond_icon = _met_symbol_label_icon(sym)
+
+    by_day: dict[str, dict] = {}
+    for row in series:
+        t_iso = row.get("time", "")
+        if not t_iso:
+            continue
+        dt_loc = datetime.fromisoformat(t_iso.replace("Z", "+00:00")).astimezone(tz)
+        dkey = dt_loc.date().isoformat()
+        det = row.get("data", {}).get("instant", {}).get("details", {})
+        t_f = _c_to_f(det.get("air_temperature"))
+        entry = by_day.setdefault(dkey, {
+            "date": dkey,
+            "d_obj": dt_loc.date(),
+            "high": t_f,
+            "low": t_f,
+            "symbol": None,
+        })
+        if t_f is not None:
+            entry["high"] = t_f if entry["high"] is None else max(entry["high"], t_f)
+            entry["low"] = t_f if entry["low"] is None else min(entry["low"], t_f)
+        if entry["symbol"] is None or 11 <= dt_loc.hour <= 15:
+            s_code = (
+                row.get("data", {}).get("next_6_hours", {}).get("summary", {}).get("symbol_code")
+                or row.get("data", {}).get("next_1_hours", {}).get("summary", {}).get("symbol_code")
+            )
+            if s_code:
+                entry["symbol"] = s_code
+
+    forecast = []
+    for i, item in enumerate(sorted(by_day.values(), key=lambda x: x["date"])[:5]):
+        d_label, d_icon = _met_symbol_label_icon(item["symbol"] or sym)
+        hi = item["high"] if item["high"] is not None else cur_temp
+        lo = item["low"] if item["low"] is not None else hi
+        forecast.append({
+            "date": item["date"],
+            "dayName": "Today" if i == 0 else item["d_obj"].strftime("%a"),
+            "high": hi,
+            "low": lo,
+            "precip": 0,
+            "condition": d_label,
+            "icon": d_icon,
+        })
+
+    return {
+        "location": loc_name,
+        "provider": "MET Norway",
+        "temp": cur_temp,
+        "feelsLike": cur_temp,
+        "humidity": humidity,
+        "windMph": wind_mph,
+        "pressureHpa": round(pressure_hpa) if pressure_hpa else None,
+        "pressureInHg": round(pressure_hpa * 0.02952998, 2) if pressure_hpa else None,
+        "pressureTrend": p_trend,
+        "pressureArrow": p_arrow,
+        "condition": cond_label,
+        "icon": cond_icon,
+        "todayHigh": forecast[0]["high"] if forecast else cur_temp,
+        "todayLow": forecast[0]["low"] if forecast else cur_temp,
+        "forecast": forecast,
+        "updatedAt": _fmt_12h(datetime.now()),
+    }
+
 
 def fetch_weather(force: bool = False) -> dict:
     if not force:
@@ -257,82 +712,22 @@ def fetch_weather(force: bool = False) -> dict:
             return cached
 
     settings = load_settings()["weather"]
-    params = urlencode({
-        "latitude": settings["latitude"],
-        "longitude": settings["longitude"],
-        "timezone": settings.get("timezone", LOCAL_TZ_NAME),
-        "temperature_unit": "fahrenheit",
-        "wind_speed_unit": "mph",
-        "current": "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,pressure_msl,is_day",
-        "hourly": "pressure_msl",
-        "past_hours": 4,
-        "forecast_hours": 1,
-        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-        "forecast_days": 5,
-    })
-    url = f"https://api.open-meteo.com/v1/forecast?{params}"
-    status, body = http_fetch(url)
-    if status != 200:
-        raise RuntimeError(f"Weather API returned HTTP {status}")
+    lat = float(settings["latitude"])
+    lon = float(settings["longitude"])
+    loc_name = settings["name"]
+    tz_name = settings.get("timezone", LOCAL_TZ_NAME)
+    cc = (settings.get("countryCode") or "").upper()
 
-    raw = json.loads(body.decode("utf-8"))
-    cur = raw.get("current", {})
-    wcode = int(cur.get("weather_code", 0))
-    label, icon = WMO_CODES.get(wcode, ("Clear", "☀️"))
-    if wcode in (0, 1) and cur.get("is_day") == 0:
-        icon = "🌙"
+    result = None
+    # Use NOAA / NWS for US locations (or unspecified default US coords), with global MET Norway fallback
+    if cc in ("", "US"):
+        try:
+            result = _fetch_weather_nws(lat, lon, loc_name, tz_name)
+        except Exception:
+            result = None
+    if result is None:
+        result = _fetch_weather_met_norway(lat, lon, loc_name, tz_name)
 
-    daily_raw = raw.get("daily", {})
-    dates = daily_raw.get("time", [])
-    codes = daily_raw.get("weather_code", [])
-    highs = daily_raw.get("temperature_2m_max", [])
-    lows = daily_raw.get("temperature_2m_min", [])
-    precips = daily_raw.get("precipitation_probability_max", [])
-
-    forecast = []
-    for i in range(min(len(dates), 5)):
-        d_obj = date.fromisoformat(dates[i])
-        d_label, d_icon = WMO_CODES.get(int(codes[i]), ("Clear", "☀️"))
-        forecast.append({
-            "date": dates[i],
-            "dayName": "Today" if i == 0 else d_obj.strftime("%a"),
-            "high": round(highs[i]),
-            "low": round(lows[i]),
-            "precip": int(precips[i] or 0),
-            "condition": d_label,
-            "icon": d_icon,
-        })
-
-    pressure_hpa = float(cur.get("pressure_msl", 0) or 0)
-    pressure_inhg = round(pressure_hpa * 0.02952998, 2) if pressure_hpa else None
-
-    hourly_pressures = [p for p in raw.get("hourly", {}).get("pressure_msl", []) if p is not None]
-    pressure_trend = "Steady"
-    pressure_arrow = "→"
-    if pressure_hpa and len(hourly_pressures) >= 2:
-        delta_hpa = pressure_hpa - float(hourly_pressures[0])
-        if delta_hpa >= 0.5:
-            pressure_trend, pressure_arrow = "Rising", "↑"
-        elif delta_hpa <= -0.5:
-            pressure_trend, pressure_arrow = "Falling", "↓"
-
-    result = {
-        "location": settings["name"],
-        "temp": round(cur.get("temperature_2m", 0)),
-        "feelsLike": round(cur.get("apparent_temperature", 0)),
-        "humidity": int(cur.get("relative_humidity_2m", 0)),
-        "windMph": round(cur.get("wind_speed_10m", 0)),
-        "pressureHpa": round(pressure_hpa) if pressure_hpa else None,
-        "pressureInHg": pressure_inhg,
-        "pressureTrend": pressure_trend,
-        "pressureArrow": pressure_arrow,
-        "condition": label,
-        "icon": icon,
-        "todayHigh": forecast[0]["high"] if forecast else None,
-        "todayLow": forecast[0]["low"] if forecast else None,
-        "forecast": forecast,
-        "updatedAt": datetime.now().strftime("%-I:%M %p"),
-    }
     cache_set("weather", result)
     return result
 
@@ -582,7 +977,7 @@ def fetch_news(force: bool = False) -> dict:
     result = {
         "sources": [{"id": f["id"], "title": f["title"], "color": f.get("color", "#00d4ff")} for f in feeds],
         "articles": articles,
-        "updatedAt": datetime.now().strftime("%-I:%M %p"),
+        "updatedAt": _fmt_12h(datetime.now()),
     }
     cache_set("news", result)
     return result
@@ -616,7 +1011,10 @@ def save_google_credentials(client_id: str, client_secret: str) -> None:
         }
     }
     CREDENTIALS_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    os.chmod(CREDENTIALS_FILE, 0o600)
+    try:
+        os.chmod(CREDENTIALS_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def load_token() -> dict | None:
@@ -631,7 +1029,10 @@ def load_token() -> dict | None:
 def save_token(token_data: dict) -> None:
     ensure_config_dir()
     TOKEN_FILE.write_text(json.dumps(token_data, indent=2), encoding="utf-8")
-    os.chmod(TOKEN_FILE, 0o600)
+    try:
+        os.chmod(TOKEN_FILE, 0o600)
+    except OSError:
+        pass
 
 
 def get_valid_access_token() -> str | None:
@@ -794,7 +1195,7 @@ def fetch_calendar_month(year: int, month: int, force: bool = False) -> dict:
         if cached is not None:
             return cached
 
-    tz = ZoneInfo(load_settings()["weather"].get("timezone", LOCAL_TZ_NAME))
+    tz = _get_tz(load_settings()["weather"].get("timezone", LOCAL_TZ_NAME))
     first_of_month = date(year, month, 1)
     # 6-week grid starting Sunday
     days_back = (first_of_month.weekday() + 1) % 7
@@ -868,8 +1269,8 @@ def fetch_calendar_month(year: int, month: int, force: bool = False) -> dict:
                         "id": ev.get("id", ""),
                         "title": ev.get("summary") or "(No title)",
                         "allDay": False,
-                        "startTime": s_dt.strftime("%-I:%M %p"),
-                        "endTime": e_dt.strftime("%-I:%M %p"),
+                        "startTime": _fmt_12h(s_dt),
+                        "endTime": _fmt_12h(e_dt),
                         "sortKey": s_dt.strftime("%H:%M"),
                         "location": ev.get("location", ""),
                         "calendar": cal.get("summary", ""),
@@ -910,9 +1311,9 @@ def create_calendar_event(body: dict) -> dict:
             "end": {"date": (d + timedelta(days=1)).isoformat()},
         }
     else:
-        s_dt = datetime.fromisoformat(f"{event_date}T{start_t}:00").replace(tzinfo=ZoneInfo(tz_name))
+        s_dt = datetime.fromisoformat(f"{event_date}T{start_t}:00").replace(tzinfo=_get_tz(tz_name))
         if end_t:
-            e_dt = datetime.fromisoformat(f"{event_date}T{end_t}:00").replace(tzinfo=ZoneInfo(tz_name))
+            e_dt = datetime.fromisoformat(f"{event_date}T{end_t}:00").replace(tzinfo=_get_tz(tz_name))
             if e_dt <= s_dt:
                 e_dt = s_dt + timedelta(hours=1)
         else:
@@ -1102,14 +1503,42 @@ class HubHandler(BaseHTTPRequestHandler):
             return {}
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
+    def _send_static(self, rel_path: str) -> None:
+        clean = rel_path.lstrip("/") or "index.html"
+        if ".." in clean:
+            self._send_json(400, {"error": "Invalid path"})
+            return
+        target = (WEB_DIR / clean).resolve()
+        if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
+            self._send_json(404, {"error": "Not found"})
+            return
+        data = target.read_bytes()
+        ctype, _ = mimetypes.guess_type(str(target))
+        if not ctype:
+            ctype = "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype = f"{ctype}; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
         force = qs.get("refresh", ["0"])[0] == "1"
 
         try:
-            if parsed.path == "/api/health":
-                self._send_json(200, {"ok": True})
+            if parsed.path in ("/", "/index.html"):
+                self._send_static("index.html")
+            elif parsed.path.startswith("/static/"):
+                self._send_static(parsed.path[len("/static/"):])
+            elif parsed.path == "/api/health":
+                self._send_json(200, {"ok": True, "version": APP_VERSION, "platform": sys.platform})
+            elif parsed.path == "/api/system/startup":
+                self._send_json(200, get_windows_startup())
             elif parsed.path == "/api/settings":
                 self._send_json(200, load_settings())
             elif parsed.path == "/api/weather":
@@ -1177,17 +1606,35 @@ class HubHandler(BaseHTTPRequestHandler):
                 self._send_json(200, delete_feed(body))
             elif parsed.path == "/api/settings/weather":
                 self._send_json(200, update_weather_location(body))
+            elif parsed.path == "/api/system/startup":
+                self._send_json(200, set_windows_startup(bool(body.get("enabled", False))))
+            elif parsed.path == "/api/open-url":
+                raw_url = (body.get("url") or "").strip()
+                if raw_url.startswith("http://") or raw_url.startswith("https://"):
+                    webbrowser.open(raw_url)
+                    self._send_json(200, {"ok": True})
+                else:
+                    self._send_json(400, {"ok": False, "error": "Only http/https URLs allowed"})
             else:
                 self._send_json(404, {"error": "Not found"})
         except Exception as exc:
             self._send_json(500, {"error": str(exc)})
 
 
+def start_server_in_thread(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
+    ensure_config_dir()
+    ThreadingHTTPServer.allow_reuse_address = True
+    server = ThreadingHTTPServer((host, port), HubHandler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    return server
+
+
 def main() -> None:
     ensure_config_dir()
     ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer((HOST, PORT), HubHandler)
-    print(f"MyHub Plasma backend listening on http://{HOST}:{PORT}", flush=True)
+    print(f"MyHub backend listening on http://{HOST}:{PORT}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

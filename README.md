@@ -1,55 +1,97 @@
-# ✦ MyHub Plasma
+# ✦ MyHub
 
-A sleek, pure-QML **KDE Plasma 6 all-in-one dashboard widget** (`org.myhub.plasma`) powered by a lightweight, **zero-dependency Python 3** local backend (`127.0.0.1:18742`).
+A sleek, all-in-one dark-mode desktop dashboard for **KDE Plasma 6**, **any Linux Desktop (GNOME / XFCE / Cinnamon / COSMIC / Hyprland)**, **Windows 10/11**, and **macOS** — powered by a single lightweight, zero-dependency Python 3 local backend (`127.0.0.1:18742`).
 
-No QtWebEngine bloat, no `pip install`, no Docker required — just Python 3 standard library + native Plasma 6 QML.
+No Electron bloat, no Docker required, no API keys needed for weather or news.
 
 ## Screenshots
 
-![MyHub Plasma Dashboard](screenshots/myhub-plasma.png)
+![MyHub Dashboard](screenshots/myhub-plasma.png)
 
-![MyHub Plasma Settings](screenshots/myhub-settings.png)
+![MyHub Settings](screenshots/myhub-settings.png)
 
 ## Features
 
-* **Weather (Open-Meteo):** Live current conditions + 5-day forecast with instant city search right inside Settings (no API key needed).
-* **Moon Phase:** Real-time astronomical moon phase calculation, custom QML Canvas moon graphic, illumination %, and countdown to the next full/new moon.
+* **Weather (Commercial-Safe, Zero API Keys):** Live current conditions, feels-like, humidity, wind, barometric pressure + trend, and 5-day forecast powered by **NOAA / National Weather Service** (US), **MET Norway** (global), and **OpenStreetMap Nominatim** (city or ZIP lookup right in Settings).
+* **Moon Phase:** Real-time astronomical moon phase calculation, custom Canvas moon graphic, illumination %, and countdown to the next full/new moon.
 * **Daily Fortune Cookie:** Deterministic daily fortune + lucky numbers (with a *Crack another* reroll button).
-* **Google Calendar (Optional):** Full **Month view** with colored event dots + **Day view** + quick-add event right from the popup.
-* **Google Tasks (Optional):** View all task lists, add new tasks, check items off, and delete directly in Plasma.
-* **Shuffled Multi-Source News:** Fetches your RSS feeds in parallel and interleaves articles so no single feed dominates, with source filter pills and inline feed manager in Settings.
-* **Compact Panel Indicator:** Shows live weather icon, temperature, and current moon phase emoji right on your KDE panel.
+* **Google Calendar (Optional):** Full **Month view** with colored event dots + **Day view** + quick-add event right from the dashboard.
+* **Google Tasks (Optional):** View all task lists, add new tasks, check items off, and delete directly in MyHub.
+* **Shuffled Multi-Source News:** Fetches your RSS/Atom feeds in parallel and interleaves articles so no single source dominates, with color-coded filter pills and an inline feed manager in Settings.
 
 ---
 
-## Quick Install
+## Repository Structure
 
+```text
+MyHub/
+├── backend/    # Shared Python 3 local backend + matching dark-mode Web UI
+├── plasmoid/   # Native KDE Plasma 6 pure-QML panel widget (.plasmoid)
+├── linux/      # Universal Linux launcher (GNOME, XFCE, Cinnamon, COSMIC, Hyprland, Sway)
+├── windows/    # Windows 10/11 System Tray + Edge WebView2 (.exe)
+└── macos/      # macOS native Apple WKWebView app (.app / .dmg)
+```
+
+---
+
+## Install by Platform
+
+### 1. KDE Plasma 6 (Native Panel Widget — Pure QML)
+Shows live weather icon, temperature, and moon phase right on your KDE panel:
 ```bash
-git clone https://github.com/jpeterson42410/MyHub-Plasma.git
-cd MyHub-Plasma
+git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+cd MyHub
 chmod +x install.sh
 ./install.sh
 ```
+Then right-click your KDE panel or desktop → **Add Widgets** → search **MyHub Plasma**.  
+*(Uninstall anytime with `./uninstall.sh`.)*
 
-Then right-click your KDE panel or desktop → **Add Widgets** → search **MyHub Plasma**.
-
-Open **⚙ Settings** inside the widget to:
-* Search & set your **Weather city**
-* Add or remove **RSS news feeds**
-* Optionally connect **Google Calendar & Tasks**
-
-## Uninstall
-
+### 2. Any Other Linux Desktop (GNOME, XFCE, Cinnamon, COSMIC, Hyprland, Sway)
+Installs the local systemd user backend + a **MyHub** App Menu/dock launcher that opens the dark-mode dashboard in a clean standalone window:
 ```bash
-./uninstall.sh
+git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+cd MyHub
+chmod +x linux/install-linux.sh
+./linux/install-linux.sh
 ```
+*(Uninstall anytime with `./linux/uninstall-linux.sh`.)*
+
+### 3. Windows 10 / 11 (`.exe` System Tray + Edge WebView2)
+* **Pre-built download:** Grab **`MyHub-Windows-exe`** from [GitHub Actions](https://github.com/jpeterson42410/MyHub-Plasma/actions).
+* **Build locally (PowerShell):**
+  ```powershell
+  git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+  cd MyHub
+  powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1
+  # Output: dist\MyHub-Windows.exe
+  ```
+
+### 4. macOS (`.dmg` Native Apple WKWebView)
+* **Pre-built download:** Grab **`MyHub-macOS-dmg`** from [GitHub Actions](https://github.com/jpeterson42410/MyHub-Plasma/actions). *(For unsigned builds, Right-Click → Open on first launch after dragging into Applications.)*
+* **Build locally (Terminal):**
+  ```bash
+  git clone https://github.com/jpeterson42410/MyHub-Plasma.git MyHub
+  cd MyHub
+  chmod +x macos/build-macos.sh
+  ./macos/build-macos.sh
+  # Output: dist/MyHub-macOS.dmg
+  ```
+
+### 5. Zero-Dependency Browser Mode (Any OS)
+```bash
+python3 backend/server.py
+# Open http://127.0.0.1:18742
+```
+
+---
 
 ## Configuration & Privacy
 
-All runtime settings and optional Google OAuth tokens are stored locally outside the repo in `~/.config/myhub-plasma/` (`chmod 700`):
-* `settings.json` — your weather location & custom RSS feed list
-* `credentials.json` — optional Google Cloud Desktop OAuth client JSON (`chmod 600`)
-* `token.json` — auto-managed OAuth access/refresh tokens (`chmod 600`)
+All settings and optional Google OAuth tokens are stored locally outside the repository:
+* **Linux:** `~/.config/myhub-plasma/`
+* **Windows:** `%APPDATA%\MyHub\`
+* **macOS:** `~/Library/Application Support/MyHub/`
 
 ## License
 
