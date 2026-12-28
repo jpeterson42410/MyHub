@@ -46,7 +46,7 @@ def test_http_server_serves_web_ui_and_core_apis(tmp_path, monkeypatch):
         with urlopen(f"{base}/api/health") as r:
             data = json.loads(r.read().decode("utf-8"))
             assert data["ok"] is True
-            assert data["version"] == "1.0.0-windows"
+            assert data["version"] == "1.1.0-desktop"
 
         with urlopen(f"{base}/api/moon") as r:
             moon = json.loads(r.read().decode("utf-8"))
@@ -62,6 +62,15 @@ def test_http_server_serves_web_ui_and_core_apis(tmp_path, monkeypatch):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_no_noncommercial_open_meteo_urls():
+    srv_path = Path(__file__).resolve().parent.parent / "server.py"
+    src = srv_path.read_text(encoding="utf-8")
+    assert "open-meteo.com" not in src
+    assert "api.weather.gov" in src
+    assert "api.met.no" in src
+    assert "nominatim.openstreetmap.org" in src
 
 
 def test_desktop_scripts_compile():
