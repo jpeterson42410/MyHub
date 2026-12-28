@@ -38,6 +38,8 @@ def _resolve_config_dir() -> Path:
     if sys.platform == "win32":
         appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
         return Path(appdata) / "MyHub"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "MyHub"
     return Path.home() / ".config" / "myhub-plasma"
 
 
@@ -76,23 +78,58 @@ def _get_startup_command() -> str:
     return f'"{sys.executable}" "{Path(__file__).resolve()}"'
 
 
+MAC_LAUNCH_AGENT = Path.home() / "Library" / "LaunchAgents" / "com.valhallatechrecovery.myhub.plist"
+
+
 def get_windows_startup() -> dict:
+    if sys.platform == "darwin":
+        return {"supported": True, "platform": "macos", "enabled": MAC_LAUNCH_AGENT.exists()}
     if sys.platform != "win32":
-        return {"supported": False, "enabled": False}
+        return {"supported": False, "platform": sys.platform, "enabled": False}
     try:
         import winreg  # type: ignore
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_READ) as key:
             val, _ = winreg.QueryValueEx(key, "MyHubWindows")
-            return {"supported": True, "enabled": bool(val)}
+            return {"supported": True, "platform": "windows", "enabled": bool(val)}
     except FileNotFoundError:
-        return {"supported": True, "enabled": False}
+        return {"supported": True, "platform": "windows", "enabled": False}
     except Exception as exc:
-        return {"supported": True, "enabled": False, "error": str(exc)}
+        return {"supported": True, "platform": "windows", "enabled": False, "error": str(exc)}
 
 
 def set_windows_startup(enabled: bool) -> dict:
+    if sys.platform == "darwin":
+        try:
+            if enabled:
+                MAC_LAUNCH_AGENT.parent.mkdir(parents=True, exist_ok=True)
+                if getattr(sys, "frozen", False):
+                    args_xml = f"    <string>{html.escape(sys.executable)}</string>\n"
+                else:
+                    mac_script = Path(__file__).resolve().parent.parent / "macos" / "myhub_mac.py"
+                    args_xml = (
+                        f"    <string>{html.escape(sys.executable)}</string>\n"
+                        f"    <string>{html.escape(str(mac_script))}</string>\n"
+                    )
+                plist = (
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                    '<plist version="1.0">\n<dict>\n'
+                    '  <key>Label</key>\n  <string>com.valhallatechrecovery.myhub</string>\n'
+                    '  <key>ProgramArguments</key>\n  <array>\n'
+                    f'{args_xml}'
+                    '  </array>\n'
+                    '  <key>RunAtLoad</key>\n  <true/>\n'
+                    '</dict>\n</plist>\n'
+                )
+                MAC_LAUNCH_AGENT.write_text(plist, encoding="utf-8")
+            else:
+                if MAC_LAUNCH_AGENT.exists():
+                    MAC_LAUNCH_AGENT.unlink()
+            return {"ok": True, "supported": True, "platform": "macos", "enabled": enabled}
+        except Exception as exc:
+            return {"ok": False, "supported": True, "platform": "macos", "error": str(exc)}
     if sys.platform != "win32":
-        return {"ok": False, "supported": False, "error": "Windows startup toggle is only available on Windows"}
+        return {"ok": False, "supported": False, "error": "Auto-start toggle is supported on Windows and macOS"}
     try:
         import winreg  # type: ignore
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
@@ -103,9 +140,9 @@ def set_windows_startup(enabled: bool) -> dict:
                     winreg.DeleteValue(key, "MyHubWindows")
                 except FileNotFoundError:
                     pass
-        return {"ok": True, "supported": True, "enabled": enabled}
+        return {"ok": True, "supported": True, "platform": "windows", "enabled": enabled}
     except Exception as exc:
-        return {"ok": False, "supported": True, "error": str(exc)}
+        return {"ok": False, "supported": True, "platform": "windows", "error": str(exc)}
 
 DEFAULT_SETTINGS = {
     "weather": {
@@ -159,9 +196,13 @@ WMO_CODES = {
 }
 
 USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) MyHubWindows/1.0"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) MyHubDesktop/1.0"
     if sys.platform == "win32"
-    else "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) MyHub/1.0"
+    else (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) MyHubDesktop/1.0"
+        if sys.platform == "darwin"
+        else "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) MyHub/1.0"
+    )
 )
 
 _cache_lock = threading.Lock()

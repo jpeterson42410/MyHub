@@ -64,7 +64,8 @@ def test_http_server_serves_web_ui_and_core_apis(tmp_path, monkeypatch):
         httpd.server_close()
 
 
-def test_tray_script_compiles():
+def test_desktop_scripts_compile():
     import py_compile
-    tray = Path(__file__).resolve().parent.parent.parent / "windows" / "myhub_tray.py"
-    py_compile.compile(str(tray), doraise=True)
+    root = Path(__file__).resolve().parent.parent.parent
+    for rel in ("windows/myhub_tray.py", "macos/myhub_mac.py", "macos/make_icns.py"):
+        py_compile.compile(str(root / rel), doraise=True)

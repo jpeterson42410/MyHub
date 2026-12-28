@@ -8,6 +8,9 @@ settings.json
 .DS_Store
 .venv/
 .venv-win/
+.venv-mac/
+macos/MyHub.iconset/
+macos/MyHub.icns
 build/
 dist/
 *.spec

@@ -1,43 +1,43 @@
-# ✦ MyHub for Windows (Fork of MyHub-Plasma)
+# ✦ MyHub Desktop — Windows (.exe) & macOS (.dmg)
 
-A sleek, all-in-one **Windows 10/11 System Tray dashboard** (Weather, Moon Phase, Daily Fortune Cookie, Google Calendar Month/Day, Google Tasks, and Shuffled Multi-Source News) powered by a lightweight local Python 3 backend (`127.0.0.1:18742`) and Windows' built-in **Edge WebView2**.
+A sleek, all-in-one desktop dashboard (Weather, Moon Phase, Daily Fortune Cookie, Google Calendar Month/Day, Google Tasks, and Shuffled Multi-Source News) powered by a lightweight local Python 3 backend (`127.0.0.1:18742`) and native OS WebViews (**Edge WebView2** on Windows, **Apple WKWebView** on macOS).
 
-* **Tiny footprint (~15–20 MB `.exe`)** — uses native Edge WebView2 (no 150 MB Electron/Chromium bundle).
-* **System Tray Popup** — sits quietly in the Windows notification area with live weather/moon hover tooltip; closing the window hides back to tray.
-* **Optional Auto-Start** — toggle "Launch at Windows startup" right in **⚙ Settings**.
-* **Cross-Platform Web UI** — also runs directly in any browser on Windows, Linux, or macOS via `python backend/server.py` → `http://127.0.0.1:18742`.
+* **Windows (`MyHub-Windows.exe`):** System Tray popup positioned above the taskbar, live weather hover tooltip, optional Windows login auto-start.
+* **macOS (`MyHub-macOS.dmg`):** Native drag-to-Applications `MyHub.app` bundle using Apple WKWebView, custom `.icns` icon, optional macOS LaunchAgent login auto-start.
+* **Cross-Platform Browser Mode:** Also runs directly in any browser on Windows, macOS, or Linux via `python backend/server.py` → `http://127.0.0.1:18742`.
 
 ---
 
-## Quick Start on Windows
+## Pre-Built Downloads (GitHub Actions)
+Every push to the `windows` branch automatically compiles both installers in **Actions → Artifacts**:
+* **Windows:** `MyHub-Windows-exe` → `MyHub-Windows.exe`
+* **macOS (Apple Silicon):** `MyHub-macOS-dmg` → `MyHub-macOS.dmg` *(Note: unsigned builds on macOS require Right-Click → Open on first launch until notarized with an Apple Developer ID).*
 
-### Option 1: Download Pre-Built `MyHub-Windows.exe` (GitHub Actions)
-Every push to the `windows` branch automatically builds **`MyHub-Windows.exe`** on `windows-latest`. Grab it under the **Actions → Build MyHub Windows EXE → Artifacts** tab.
+## Build Locally
 
-### Option 2: Build Locally on Windows (PowerShell)
+### Windows (PowerShell)
 ```powershell
-git clone -b windows https://github.com/jpeterson42410/MyHub-Plasma.git MyHub-Windows
-cd MyHub-Windows
+git clone -b windows https://github.com/jpeterson42410/MyHub-Plasma.git MyHub-Desktop
+cd MyHub-Desktop
 powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1
 # Output: dist\MyHub-Windows.exe
 ```
 
-### Option 3: Run Directly from Python (Windows / Linux / macOS)
+### macOS (Terminal)
 ```bash
-# Desktop Tray + WebView2 window (Windows):
-pip install -r windows/requirements-windows.txt
-python windows/myhub_tray.py
-
-# Or zero-dependency browser mode (any OS):
-python backend/server.py
-# Open http://127.0.0.1:18742
+git clone -b windows https://github.com/jpeterson42410/MyHub-Plasma.git MyHub-Desktop
+cd MyHub-Desktop
+chmod +x macos/build-macos.sh
+./macos/build-macos.sh
+# Output: dist/MyHub-macOS.dmg
 ```
 
 ---
 
 ## Configuration & Privacy
-* **Windows:** `%APPDATA%\MyHub\` (`settings.json`, optional `credentials.json` & `token.json`)
-* **Linux / macOS:** `~/.config/myhub-plasma/`
+* **Windows:** `%APPDATA%\MyHub\`
+* **macOS:** `~/Library/Application Support/MyHub/`
+* **Linux:** `~/.config/myhub-plasma/`
 
 ## License
 MIT — see [LICENSE](LICENSE).
