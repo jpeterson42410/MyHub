@@ -3,6 +3,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [ -f "${ROOT_DIR}/backend/server.py" ]; then
+  BACKEND_SCRIPT="${ROOT_DIR}/backend/server.py"
+else
+  BACKEND_SCRIPT="/usr/share/myhub/backend/server.py"
+fi
 URL="http://127.0.0.1:18742"
 
 # Ensure local backend is running
@@ -12,7 +17,7 @@ if ! curl -sf "${URL}/api/health" >/dev/null 2>&1; then
   elif systemctl --user list-unit-files myhub-plasma.service >/dev/null 2>&1; then
     systemctl --user start myhub-plasma.service || true
   else
-    nohup /usr/bin/python3 "${ROOT_DIR}/backend/server.py" >/tmp/myhub-backend.log 2>&1 &
+    nohup /usr/bin/python3 "${BACKEND_SCRIPT}" >/tmp/myhub-backend.log 2>&1 &
   fi
   for _ in $(seq 1 20); do
     curl -sf "${URL}/api/health" >/dev/null 2>&1 && break
