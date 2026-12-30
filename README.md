@@ -36,7 +36,16 @@ MyHub/
 
 ## Install by Platform
 
-### 1. KDE Plasma 6 (Native Panel Widget — Pure QML)
+### 1. Fedora Linux (COPR — Recommended)
+Installs the KDE Plasma 6 widget, universal Linux app launcher (`myhub-desktop`), and local `myhub-plasma.service` backend:
+```bash
+sudo dnf copr enable valhallatechrecovery/vtr-plasma-tools
+sudo dnf install myhub-plasma
+systemctl --user enable --now myhub-plasma.service
+```
+Then right-click your KDE panel or desktop → **Add Widgets** → search **MyHub Plasma** (or launch **MyHub** from your app menu on GNOME/XFCE/etc.).
+
+### 2. KDE Plasma 6 (From Source — Pure QML)
 Shows live weather icon, temperature, and moon phase right on your KDE panel:
 ```bash
 git clone https://github.com/jpeterson42410/MyHub.git MyHub
@@ -47,7 +56,7 @@ chmod +x install.sh
 Then right-click your KDE panel or desktop → **Add Widgets** → search **MyHub Plasma**.  
 *(Uninstall anytime with `./uninstall.sh`.)*
 
-### 2. Any Other Linux Desktop (GNOME, XFCE, Cinnamon, COSMIC, Hyprland, Sway)
+### 3. Any Other Linux Desktop (GNOME, XFCE, Cinnamon, COSMIC, Hyprland, Sway)
 Installs the local systemd user backend + a **MyHub** App Menu/dock launcher that opens the dark-mode dashboard in a clean standalone window:
 ```bash
 git clone https://github.com/jpeterson42410/MyHub.git MyHub
@@ -57,7 +66,7 @@ chmod +x linux/install-linux.sh
 ```
 *(Uninstall anytime with `./linux/uninstall-linux.sh`.)*
 
-### 3. Windows 10 / 11 (`.exe` System Tray + Edge WebView2)
+### 4. Windows 10 / 11 (`.exe` System Tray + Edge WebView2)
 * **Pre-built download:** Grab **`MyHub-Windows.exe`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub/releases/latest).
 * **Build locally (PowerShell):**
   ```powershell
@@ -67,7 +76,7 @@ chmod +x linux/install-linux.sh
   # Output: dist\MyHub-Windows.exe
   ```
 
-### 4. macOS (`.dmg` Native Apple WKWebView)
+### 5. macOS (`.dmg` Native Apple WKWebView)
 * **Pre-built download:** Grab **`MyHub-macOS.dmg`** from [GitHub Releases](https://github.com/jpeterson42410/MyHub/releases/latest). *(For unsigned builds, Right-Click → Open on first launch after dragging into Applications.)*
 * **Build locally (Terminal):**
   ```bash
@@ -78,7 +87,7 @@ chmod +x linux/install-linux.sh
   # Output: dist/MyHub-macOS.dmg
   ```
 
-### 5. Zero-Dependency Browser Mode (Any OS)
+### 6. Zero-Dependency Browser Mode (Any OS)
 ```bash
 python3 backend/server.py
 # Open http://127.0.0.1:18742
